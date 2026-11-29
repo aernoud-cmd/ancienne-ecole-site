@@ -51,7 +51,14 @@ export const DEFAULT_SETTINGS = {
     departmentalSurchargePercent: 0, // some départements add a taxe additionnelle départementale on top — 0 unless yours does
   },
 
-  depositCents: 25000,
+  // Matches the owner's own rental contracts (€150 refundable deposit).
+  depositCents: 15000,
+
+  // When the guest pays — see _lib/paymentPlan.mjs. Matches the owner's
+  // rental contracts: 50% of the total (incl. deposit) at booking, the rest
+  // charged automatically 14 days before arrival on the card saved at
+  // checkout. Booking within those 14 days = 100% at once.
+  paymentSchedule: { mode: "split", firstPaymentPercent: 50, balanceDaysBeforeArrival: 14 },
 
   capacity: {
     maxAdults: 8,
@@ -88,5 +95,6 @@ export function mergeWithDefaults(saved) {
     monthDiscount: { ...DEFAULT_SETTINGS.monthDiscount, ...(saved.monthDiscount || {}) },
     touristTax: { ...DEFAULT_SETTINGS.touristTax, ...(saved.touristTax || {}) },
     capacity: { ...DEFAULT_SETTINGS.capacity, ...(saved.capacity || {}) },
+    paymentSchedule: { ...DEFAULT_SETTINGS.paymentSchedule, ...(saved.paymentSchedule || {}) },
   };
 }

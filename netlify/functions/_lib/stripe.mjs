@@ -186,6 +186,148 @@ export function stayLineItems(booking) {
   return lineItems;
 }
 
+const PLAN_LABELS = {
+  en: {
+    first: (b) => `Down payment ${b.paymentPlan.firstPaymentPercent}% — stay ${b.checkin} → ${b.checkout} (${b.quote.nights} nights)`,
+    firstDesc: (b, bal) => `Balance of ${bal} is charged automatically on ${b.paymentPlan.balanceDueDate} to the payment method you use now. Includes the refundable deposit.`,
+    balance: (b) => `Balance — stay ${b.checkin} → ${b.checkout} (${b.quote.nights} nights)`,
+  },
+  fr: {
+    first: (b) => `Acompte ${b.paymentPlan.firstPaymentPercent} % — séjour ${b.checkin} → ${b.checkout} (${b.quote.nights} nuits)`,
+    firstDesc: (b, bal) => `Le solde de ${bal} sera débité automatiquement le ${b.paymentPlan.balanceDueDate} sur le moyen de paiement utilisé maintenant. Caution remboursable incluse.`,
+    balance: (b) => `Solde — séjour ${b.checkin} → ${b.checkout} (${b.quote.nights} nuits)`,
+  },
+  nl: {
+    first: (b) => `Aanbetaling ${b.paymentPlan.firstPaymentPercent}% — verblijf ${b.checkin} → ${b.checkout} (${b.quote.nights} nachten)`,
+    firstDesc: (b, bal) => `Het restant van ${bal} wordt op ${b.paymentPlan.balanceDueDate} automatisch afgeschreven via de betaalmethode die je nu gebruikt. Inclusief terugbetaalbare borg.`,
+    balance: (b) => `Restant — verblijf ${b.checkin} → ${b.checkout} (${b.quote.nights} nachten)`,
+  },
+};
+
+function fmtEur(cents, currency = "EUR") {
+  return new Intl.NumberFormat("nl-NL", { style: "currency", currency }).format((cents || 0) / 100);
+}
+
+// Split schedule: Stripe shows ONE line for the down payment (the full
+// itemized breakdown is already on the site and in the confirmation email)
+// — splitting each fee line by a percentage would only produce odd cent
+// amounts on the Stripe page without adding information.
+export function firstPaymentLineItems(booking) {
+  const t = PLAN_LABELS[booking.lang] || PLAN_LABELS.en;
+  const q = booking.quote;
+  const currency = (q.currency || "EUR").toLowerCase();
+  return [
+    {
+      quantity: 1,
+      price_data: {
+        currency,
+        unit_amount: booking.paymentPlan.firstCents,
+        product_data: { name: t.first(booking), description: t.firstDesc(booking, fmtEur(booking.paymentPlan.balanceCents, q.currency)) },
+      },
+    },
+  ];
+}
+
+/**
+ * Charges the balance of a split-schedule booking, off-session, on the
+ * payment method the guest saved during the first Checkout. Never throws for
+ * a declined card / required authentication — those come back as
+ * { outcome: "needs_guest" } so the caller can send the guest a payment
+ * link instead. Idempotent per booking: a retry of the same call returns
+ * the same PaymentIntent instead of charging twice.
+ *
+ * @returns {Promise<{outcome:"succeeded"|"processing"|"needs_guest", paymentIntentId:string|null, error?:string}>}
+ */
+export async function chargeBalanceOffSession(booking) {
+  const stripe = client();
+  if (!stripe) throw new Error("STRIPE_SECRET_KEY is not set");
+  if (!booking.stripeCustomerId || !booking.stripePaymentMethodId) {
+    return { outcome: "needs_guest", paymentIntentId: null, error: "no saved payment method" };
+  }
+  try {
+    const pi = await stripe.paymentIntents.create(
+      {
+        amount: booking.paymentPlan.balanceCents,
+        currency: (booking.quote.currency || "EUR").toLowerCase(),
+        customer: booking.stripeCustomerId,
+        payment_method: booking.stripePaymentMethodId,
+        off_session: true,
+        confirm: true,
+        description: `L’Ancienne École · ${booking.checkin} – ${booking.checkout} · ${booking.name} · ${booking.reference || ""} · restant`,
+        metadata: { booking_id: booking.id, booking_reference: booking.reference || "", purpose: "balance" },
+      },
+      { idempotencyKey: `${booking.id}:balance:offsession` }
+    );
+    return mapIntentOutcome(pi);
+  } catch (e) {
+    // Card declined, authentication required, expired card, … — Stripe
+    // throws for all of these on an off-session confirm. The PaymentIntent
+    // (if one was created) is on the error.
+    return { outcome: "needs_guest", paymentIntentId: e.raw?.payment_intent?.id || null, error: e.message };
+  }
+}
+
+export async function retrieveBalanceIntent(paymentIntentId) {
+  const stripe = client();
+  if (!stripe) throw new Error("STRIPE_SECRET_KEY is not set");
+  return mapIntentOutcome(await stripe.paymentIntents.retrieve(paymentIntentId));
+}
+
+function mapIntentOutcome(pi) {
+  if (pi.status === "succeeded") return { outcome: "succeeded", paymentIntentId: pi.id };
+  if (pi.status === "processing") return { outcome: "processing", paymentIntentId: pi.id };
+  return { outcome: "needs_guest", paymentIntentId: pi.id, error: `payment intent status ${pi.status}` };
+}
+
+/**
+ * Payment link for the balance, used when the automatic charge didn't go
+ * through. A Payment Link (not a Checkout Session) because it doesn't
+ * expire after 24 hours — the guest may take a few days to act on it.
+ * stripe-webhook.mjs matches the completed payment back to the booking by
+ * the link's id (booking.balancePaymentLinkId) and by the PaymentIntent
+ * metadata set here.
+ */
+export async function createBalancePaymentLink(booking) {
+  const stripe = client();
+  if (!stripe) throw new Error("STRIPE_SECRET_KEY is not set");
+  const t = PLAN_LABELS[booking.lang] || PLAN_LABELS.en;
+  const link = await stripe.paymentLinks.create({
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: (booking.quote.currency || "EUR").toLowerCase(),
+          unit_amount: booking.paymentPlan.balanceCents,
+          product_data: { name: t.balance(booking) },
+        },
+      },
+    ],
+    metadata: { booking_id: booking.id, purpose: "balance" },
+    payment_intent_data: { metadata: { booking_id: booking.id, booking_reference: booking.reference || "", purpose: "balance" } },
+    after_completion: {
+      type: "hosted_confirmation",
+      hosted_confirmation: { custom_message: "Merci ! / Thank you! / Dank je! — L'Ancienne École has received your payment." },
+    },
+    restrictions: { completed_sessions: { limit: 1 } },
+  });
+  return { url: link.url, id: link.id };
+}
+
+/**
+ * The saved customer + payment method from a completed first-payment
+ * Checkout Session — what chargeBalanceOffSession() needs later.
+ */
+export async function savedPaymentMethodFromSession(session) {
+  const stripe = client();
+  if (!stripe) throw new Error("STRIPE_SECRET_KEY is not set");
+  const piId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+  if (!piId) return { customerId: null, paymentMethodId: null };
+  const pi = await stripe.paymentIntents.retrieve(piId);
+  const customerId = (typeof session.customer === "string" ? session.customer : session.customer?.id) || (typeof pi.customer === "string" ? pi.customer : pi.customer?.id) || null;
+  const paymentMethodId = typeof pi.payment_method === "string" ? pi.payment_method : pi.payment_method?.id || null;
+  return { customerId, paymentMethodId };
+}
+
 /**
  * Creates a Stripe Checkout Session for one specific booking's exact frozen
  * quote (never recomputed — the amounts here come straight from
@@ -210,13 +352,21 @@ export async function createCheckoutSession(booking, { successUrl, cancelUrl, ho
   const clampedMinutes = Math.min(CHECKOUT_MAX_MINUTES, Math.max(CHECKOUT_MIN_MINUTES, Math.round(holdMinutes)));
   const expiresAt = Math.floor(Date.now() / 1000) + clampedMinutes * 60;
 
+  const plan = booking.paymentPlan;
+  const split = plan?.mode === "split";
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
-    line_items: stayLineItems(booking),
-    metadata: { booking_id: booking.id, booking_reference: booking.reference || "" },
+    line_items: split ? firstPaymentLineItems(booking) : stayLineItems(booking),
+    metadata: { booking_id: booking.id, booking_reference: booking.reference || "", purpose: split ? "first_payment" : "full" },
+    // Split schedule: save the guest's payment method so the balance can be
+    // charged automatically later (charge-balances.mjs), without the guest
+    // having to come back. Stripe shows the guest that the card is saved for
+    // this purpose.
+    ...(split ? { customer_creation: "always" } : {}),
     payment_intent_data: {
-      description: `L’Ancienne École · ${booking.checkin} – ${booking.checkout} · ${booking.name} · ${booking.reference || ""}`,
-      metadata: { booking_id: booking.id, booking_reference: booking.reference || "", checkin: booking.checkin, checkout: booking.checkout },
+      description: `L’Ancienne École · ${booking.checkin} – ${booking.checkout} · ${booking.name} · ${booking.reference || ""}${split ? " · aanbetaling" : ""}`,
+      metadata: { booking_id: booking.id, booking_reference: booking.reference || "", checkin: booking.checkin, checkout: booking.checkout, purpose: split ? "first_payment" : "full" },
+      ...(split ? { setup_future_usage: "off_session" } : {}),
     },
     success_url: successUrl,
     cancel_url: cancelUrl,

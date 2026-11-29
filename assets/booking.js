@@ -343,13 +343,16 @@
       total: "Total (stay)",
       deposit: "Refundable security deposit (separate)",
       totalWithDeposit: "Charged now via Stripe",
+      totalInclDeposit: "Total incl. deposit",
+      payNowSplit: (pct) => `Down payment now (${pct}%)`,
+      payLater: (date) => `Balance, charged automatically on ${date}`,
       discountWeek: "Weekly discount",
       discountMonth: "Monthly discount",
       rentAfterDiscount: "Rent after discount",
       partyComposition: (adults, children, total) => children ? `${total} people: ${adults} adult${adults === 1 ? "" : "s"} + ${children} child${children === 1 ? "" : "ren"}` : `${total} adult${total === 1 ? "" : "s"}`,
       taxNoteFixed: (amt, adults, nights) => `${amt} per adult per night × ${adults} adult${adults === 1 ? "" : "s"} × ${nights} night${nights === 1 ? "" : "s"}. Children are exempt.`,
       taxNotePercent: (pct) => `${pct}% of the (discounted) nightly rate per adult. Children are exempt.`,
-      depositNote: "Charged together with the stay total via Stripe Checkout, then refunded by bank transfer after check-out once the house has been checked.",
+      depositNote: "Included in the payment, refunded by bank transfer after check-out once the house has been checked.",
       fourNightGapNotice: "Exception: these 4 nights are the whole gap between two other bookings, so they're bookable together even though this period normally requires at least 5 nights.",
       minNights: (n) => `This period requires a minimum stay of ${n} nights.`,
       rateMissing: "Some of the selected nights aren't open for booking yet. Please try different dates or contact us.",
@@ -416,7 +419,7 @@
       tileCaption: "Every available day shows its nightly price in euros (€) and minimum stay (e.g. “5n” = 5 nights minimum).",
       termsHeading: "Booking terms, cancellation & deposit",
       termsBody:
-        "You are booking directly with L'Ancienne École for the exact dates and price shown above. Payment is taken securely via Stripe on the next screen; your booking is confirmed the instant that payment succeeds — this is a real, immediate booking, not a request. The tourist tax is a local government charge collected on the owner's behalf. The refundable security deposit is charged together with the rest, and returned by bank transfer after your stay once the house has been checked for damage. To change or cancel a paid booking, please contact us directly — we'll confirm the terms that apply to your situation individually.",
+        "You are booking directly with L'Ancienne École for the exact dates and price shown above. Payment is taken securely via Stripe on the next screen; your booking is confirmed the instant that payment succeeds — this is a real, immediate booking, not a request. When arrival is more than 14 days away you pay 50% now; the balance is charged automatically 14 days before arrival using the same payment method (if that fails, you receive a payment link). Closer to arrival, you pay the full amount at once. The tourist tax is a local government charge collected on the owner's behalf. The refundable security deposit is part of the total, and returned by bank transfer after your stay once the house has been checked for damage. To change or cancel a paid booking, please contact us directly — we'll confirm the terms that apply to your situation individually.",
       termsCheckboxLabel: "I have read and accept the terms above.",
       termsRequired: "Please accept the booking terms to continue.",
       submitPay: "Proceed to secure payment",
@@ -449,13 +452,16 @@
       total: "Total (séjour)",
       deposit: "Caution remboursable (séparée)",
       totalWithDeposit: "Débité maintenant via Stripe",
+      totalInclDeposit: "Total caution comprise",
+      payNowSplit: (pct) => `Acompte maintenant (${pct} %)`,
+      payLater: (date) => `Solde, débité automatiquement le ${date}`,
       discountWeek: "Réduction hebdomadaire",
       discountMonth: "Réduction mensuelle",
       rentAfterDiscount: "Location après réduction",
       partyComposition: (adults, children, total) => children ? `${total} personnes : ${adults} adulte${adults === 1 ? "" : "s"} + ${children} enfant${children === 1 ? "" : "s"}` : `${total} adulte${total === 1 ? "" : "s"}`,
       taxNoteFixed: (amt, adults, nights) => `${amt} par adulte et par nuit × ${adults} adulte${adults === 1 ? "" : "s"} × ${nights} nuit${nights === 1 ? "" : "s"}. Les enfants en sont exonérés.`,
       taxNotePercent: (pct) => `${pct} % du tarif nocturne (après réduction) par adulte. Les enfants en sont exonérés.`,
-      depositNote: "Débitée en même temps que le total du séjour via Stripe Checkout, puis remboursée par virement après le départ, une fois la maison vérifiée.",
+      depositNote: "Comprise dans le paiement, remboursée par virement après le départ, une fois la maison vérifiée.",
       fourNightGapNotice: "Exception : ces 4 nuits comblent entièrement l'intervalle entre deux autres réservations, elles sont donc réservables ensemble même si cette période impose normalement un minimum de 5 nuits.",
       minNights: (n) => `Cette période impose un séjour minimum de ${n} nuits.`,
       rateMissing: "Certaines nuits sélectionnées ne sont pas encore ouvertes à la réservation. Essayez d'autres dates ou contactez-nous.",
@@ -505,7 +511,7 @@
       tileCaption: "Chaque jour disponible indique son prix par nuit en euros (€) et le séjour minimum (par ex. « 5n » = minimum 5 nuits).",
       termsHeading: "Conditions de réservation, annulation et caution",
       termsBody:
-        "Vous réservez directement auprès de L'Ancienne École pour les dates et le prix exacts indiqués ci-dessus. Le paiement s'effectue en toute sécurité via Stripe à l'écran suivant ; votre réservation est confirmée dès que ce paiement aboutit — il s'agit d'une réservation réelle et immédiate, pas d'une demande. La taxe de séjour est une taxe locale collectée pour le compte de la commune. La caution remboursable est débitée en même temps que le reste, puis restituée par virement après votre séjour une fois la maison vérifiée. Pour modifier ou annuler une réservation payée, merci de nous contacter directement — nous confirmerons avec vous les conditions applicables à votre situation.",
+        "Vous réservez directement auprès de L'Ancienne École pour les dates et le prix exacts indiqués ci-dessus. Le paiement s'effectue en toute sécurité via Stripe à l'écran suivant ; votre réservation est confirmée dès que ce paiement aboutit — il s'agit d'une réservation réelle et immédiate, pas d'une demande. Si l'arrivée est dans plus de 14 jours, vous réglez 50 % maintenant ; le solde est débité automatiquement 14 jours avant l'arrivée avec le même moyen de paiement (en cas d'échec, vous recevez un lien de paiement). Plus près de l'arrivée, vous réglez la totalité en une fois. La taxe de séjour est une taxe locale collectée pour le compte de la commune. La caution remboursable fait partie du total et est restituée par virement après votre séjour une fois la maison vérifiée. Pour modifier ou annuler une réservation payée, merci de nous contacter directement — nous confirmerons avec vous les conditions applicables à votre situation.",
       termsCheckboxLabel: "J'ai lu et j'accepte les conditions ci-dessus.",
       termsRequired: "Merci d'accepter les conditions de réservation pour continuer.",
       submitPay: "Procéder au paiement sécurisé",
@@ -538,13 +544,16 @@
       total: "Totaal (verblijf)",
       deposit: "Terugbetaalbare borg (apart)",
       totalWithDeposit: "Nu afgerekend via Stripe",
+      totalInclDeposit: "Totaal incl. borg",
+      payNowSplit: (pct) => `Aanbetaling nu (${pct}%)`,
+      payLater: (date) => `Restant, automatisch afgeschreven op ${date}`,
       discountWeek: "Weekkorting",
       discountMonth: "Maandkorting",
       rentAfterDiscount: "Huur na korting",
       partyComposition: (adults, children, total) => children ? `${total} personen: ${adults} volwassene${adults === 1 ? "" : "n"} + ${children} kind${children === 1 ? "" : "eren"}` : `${total} volwassene${total === 1 ? "" : "n"}`,
       taxNoteFixed: (amt, adults, nights) => `${amt} per volwassene per nacht × ${adults} volwassene${adults === 1 ? "" : "n"} × ${nights} nacht${nights === 1 ? "" : "en"}. Kinderen zijn vrijgesteld.`,
       taxNotePercent: (pct) => `${pct}% van de nachtprijs (na korting) per volwassene. Kinderen zijn vrijgesteld.`,
-      depositNote: "Wordt samen met het totaalbedrag afgerekend via Stripe Checkout, en na vertrek per bankoverschrijving terugbetaald zodra het huis is gecontroleerd.",
+      depositNote: "Zit in de betaling en wordt na vertrek per bankoverschrijving terugbetaald zodra het huis is gecontroleerd.",
       fourNightGapNotice: "Uitzondering: deze 4 nachten vormen het volledige gat tussen twee andere boekingen, dus samen zijn ze boekbaar ook al geldt voor deze periode normaal een minimum van 5 nachten.",
       minNights: (n) => `Voor deze periode geldt een minimumverblijf van ${n} nachten.`,
       rateMissing: "Sommige geselecteerde nachten zijn nog niet open voor boeking. Probeer andere data of neem contact op.",
@@ -594,7 +603,7 @@
       tileCaption: "Elke beschikbare dag toont de prijs per nacht in euro's (€) en het minimumverblijf (bijv. “5n” = minimum 5 nachten).",
       termsHeading: "Boekingsvoorwaarden, annulering & borg",
       termsBody:
-        "Je boekt rechtstreeks bij L'Ancienne École voor de exacte data en prijs hierboven. Betalen gebeurt veilig via Stripe op het volgende scherm; je boeking is bevestigd zodra die betaling lukt — dit is een echte, directe boeking, geen aanvraag. De toeristenbelasting is een gemeentelijke heffing die namens de gemeente wordt geïnd. De terugbetaalbare borg wordt samen met de rest afgerekend en na je verblijf per bankoverschrijving terugbetaald zodra het huis is gecontroleerd. Wil je een betaalde boeking wijzigen of annuleren, neem dan rechtstreeks contact met ons op — we bevestigen dan samen met jou welke voorwaarden voor jouw situatie gelden.",
+        "Je boekt rechtstreeks bij L'Ancienne École voor de exacte data en prijs hierboven. Betalen gebeurt veilig via Stripe op het volgende scherm; je boeking is bevestigd zodra die betaling lukt — dit is een echte, directe boeking, geen aanvraag. Is je aankomst meer dan 14 dagen weg, dan betaal je nu 50%; het restant wordt 14 dagen voor aankomst automatisch afgeschreven via dezelfde betaalmethode (lukt dat niet, dan krijg je een betaallink). Boek je korter voor aankomst, dan betaal je direct het volledige bedrag. De toeristenbelasting is een gemeentelijke heffing die namens de gemeente wordt geïnd. De terugbetaalbare borg zit in het totaalbedrag en wordt na je verblijf per bankoverschrijving terugbetaald zodra het huis is gecontroleerd. Wil je een betaalde boeking wijzigen of annuleren, neem dan rechtstreeks contact met ons op — we bevestigen dan samen met jou welke voorwaarden voor jouw situatie gelden.",
       termsCheckboxLabel: "Ik heb de voorwaarden hierboven gelezen en ga ermee akkoord.",
       termsRequired: "Accepteer de boekingsvoorwaarden om door te gaan.",
       submitPay: "Doorgaan naar veilig betalen",
@@ -780,6 +789,12 @@
     const day = d.getUTCDate();
     const month = MONTH_NAMES[lg][d.getUTCMonth()];
     return `${day} ${month}`;
+  }
+
+  function fmtLongDate(dateISO) {
+    const [y, m, d] = String(dateISO).split("-").map(Number);
+    const locale = { nl: "nl-NL", fr: "fr-FR", en: "en-GB" }[lang] || "en-GB";
+    return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
   }
 
   function fmtMoneyCents(cents, currency) {
@@ -1651,10 +1666,20 @@
     html += `<div style="font-size: 11.5px; color: var(--text-dim); margin: -2px 0 4px; padding-left: 2px;">${taxNote}</div>`;
     html += `<div style="border-top: 1px solid var(--line); margin: 8px 0;"></div>`;
     html += row(`<b>${t.total}</b>`, `<b>${fmtMoneyCents(q.totalCents, q.currency)}</b>`);
+    const plan = q.paymentPlan;
+    const split = plan && plan.mode === "split";
     if (q.depositCents) {
       html += row(t.deposit, fmtMoneyCents(q.depositCents, q.currency), { dim: true });
       html += `<div style="font-size: 11.5px; color: var(--text-dim); margin: -2px 0 4px; padding-left: 2px;">${t.depositNote}</div>`;
-      html += row(`<i>${t.totalWithDeposit}</i>`, `<i>${fmtMoneyCents(q.totalWithDepositCents, q.currency)}</i>`, { dim: true });
+      if (!split) html += row(`<i>${t.totalWithDeposit}</i>`, `<i>${fmtMoneyCents(q.totalWithDepositCents, q.currency)}</i>`, { dim: true });
+    }
+    if (split) {
+      // Down payment now, balance later — the same plan quote.mjs computed
+      // with the same function book.mjs freezes on the booking.
+      if (q.depositCents) html += row(t.totalInclDeposit, fmtMoneyCents(q.totalWithDepositCents, q.currency), { dim: true });
+      html += `<div style="border-top: 1px solid var(--line); margin: 8px 0;"></div>`;
+      html += row(`<b>${t.payNowSplit(plan.firstPaymentPercent)}</b>`, `<b>${fmtMoneyCents(plan.firstCents, q.currency)}</b>`);
+      html += row(t.payLater(fmtLongDate(plan.balanceDueDate)), fmtMoneyCents(plan.balanceCents, q.currency), { dim: true });
     }
     breakdown.innerHTML = html;
   }

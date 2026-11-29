@@ -313,6 +313,25 @@ export function guestClosing(lang) {
   return `<p>${copy[0]}</p><p>${copy[1]}</p><p>${copy[2]},<br><strong>Aernoud Florijn</strong><br>L’Ancienne École<br><a href="tel:+31654244444">+31 6 5424 4444</a><br><a href="mailto:aernoud@florijn.com">aernoud@florijn.com</a></p><img src="https://ancienne-ecole-troche.netlify.app/assets/logo-lockup.png" alt="L’Ancienne École" width="150" style="display:block;width:150px;height:auto;background:#111;padding:12px;">`;
 }
 
+
+// Payment schedule paragraph for the paid-confirmation email — only for a
+// split schedule (down payment now, balance later). Says exactly what was
+// paid, how much remains, and the date it is charged automatically.
+function paymentScheduleNote(b, lang) {
+  const p = b.paymentPlan;
+  if (!p || p.mode !== "split") return "";
+  const cur = b.quote?.currency;
+  const first = fmtMoneyCents(p.firstCents, cur);
+  const bal = fmtMoneyCents(p.balanceCents, cur);
+  const date = formatLongDate(p.balanceDueDate, lang);
+  const text = {
+    nl: `<p><b>Betaling:</b> je hebt nu de aanbetaling van ${first} (${p.firstPaymentPercent}%) voldaan. Het restant van <b>${bal}</b> wordt op <b>${date}</b> automatisch afgeschreven via dezelfde betaalmethode. Je hoeft daar niets voor te doen; lukt het onverhoopt niet, dan ontvang je een betaallink.</p>`,
+    en: `<p><b>Payment:</b> you have now paid the down payment of ${first} (${p.firstPaymentPercent}%). The balance of <b>${bal}</b> will be charged automatically on <b>${date}</b> using the same payment method. You don't need to do anything; if it should fail, you'll receive a payment link.</p>`,
+    fr: `<p><b>Paiement :</b> vous avez réglé l'acompte de ${first} (${p.firstPaymentPercent} %). Le solde de <b>${bal}</b> sera débité automatiquement le <b>${date}</b> avec le même moyen de paiement. Vous n'avez rien à faire ; en cas d'échec, vous recevrez un lien de paiement.</p>`,
+  }[lang] || "";
+  return text;
+}
+
 export const GUEST_COPY = {
   en: {
     received: {
@@ -341,7 +360,21 @@ export const GUEST_COPY = {
          <p>Below you'll find a summary of your booking. Our terms and conditions are available via the link ${termsLink("en")}.</p>
          ${bookingSummaryTable(b, "en")}
          ${quoteTable(b.quote, "en")}
+         ${paymentScheduleNote(b, "en")}
          ${guestClosing("en")}`,
+    },
+    balancePaid: {
+      subject: "Balance received — your stay is fully paid! L'Ancienne École",
+      body: (b) =>
+        `<p>Hello ${b.name} — we've received the balance of <b>${fmtMoneyCents(b.paymentPlan?.balanceCents, b.quote?.currency)}</b> for your stay (<b>${b.checkin} to ${b.checkout}</b>). Your booking is now fully paid.</p>
+         ${guestClosing("en")}`,
+    },
+    balanceActionRequired: {
+      subject: "Action needed: balance payment for your stay — L'Ancienne École",
+      body: (b) =>
+        `<p>Hello ${b.name} — we tried to charge the balance of <b>${fmtMoneyCents(b.paymentPlan?.balanceCents, b.quote?.currency)}</b> for your stay (<b>${b.checkin} to ${b.checkout}</b>) automatically, but your bank or card didn't accept it (this often just means an extra confirmation is needed).</p>
+         <p><a href="${b.balancePaymentLinkUrl}" style="background:#c9a769;color:#1a1408;padding:12px 22px;text-decoration:none;border-radius:3px;font-weight:600;">Pay the balance securely</a></p>
+         <p>Please complete this within a few days. Questions? Just reply to this email.</p>`,
     },
     declined: {
       subject: "About your request — L'Ancienne École",
@@ -405,7 +438,21 @@ export const GUEST_COPY = {
          <p>Vous trouverez ci-dessous le récapitulatif de votre réservation. Vous trouverez nos conditions générales via le lien ${termsLink("fr")}.</p>
          ${bookingSummaryTable(b, "fr")}
          ${quoteTable(b.quote, "fr")}
+         ${paymentScheduleNote(b, "fr")}
          ${guestClosing("fr")}`,
+    },
+    balancePaid: {
+      subject: "Solde reçu — votre séjour est entièrement réglé ! L'Ancienne École",
+      body: (b) =>
+        `<p>Bonjour ${b.name} — nous avons bien reçu le solde de <b>${fmtMoneyCents(b.paymentPlan?.balanceCents, b.quote?.currency)}</b> pour votre séjour (<b>${b.checkin} au ${b.checkout}</b>). Votre réservation est maintenant entièrement réglée.</p>
+         ${guestClosing("fr")}`,
+    },
+    balanceActionRequired: {
+      subject: "Action requise : paiement du solde de votre séjour — L'Ancienne École",
+      body: (b) =>
+        `<p>Bonjour ${b.name} — nous avons tenté de débiter automatiquement le solde de <b>${fmtMoneyCents(b.paymentPlan?.balanceCents, b.quote?.currency)}</b> pour votre séjour (<b>${b.checkin} au ${b.checkout}</b>), mais votre banque ou carte ne l'a pas accepté (souvent, une simple confirmation supplémentaire est nécessaire).</p>
+         <p><a href="${b.balancePaymentLinkUrl}" style="background:#c9a769;color:#1a1408;padding:12px 22px;text-decoration:none;border-radius:3px;font-weight:600;">Payer le solde en sécurité</a></p>
+         <p>Merci de le faire dans les prochains jours. Une question ? Répondez simplement à cet e-mail.</p>`,
     },
     declined: {
       subject: "Concernant votre demande — L'Ancienne École",
@@ -469,7 +516,21 @@ export const GUEST_COPY = {
          <p>Hieronder treft u de samenvatting van uw boeking aan. Onze algemene voorwaarden vindt u via de link ${termsLink("nl")}.</p>
          ${bookingSummaryTable(b, "nl")}
          ${quoteTable(b.quote, "nl")}
+         ${paymentScheduleNote(b, "nl")}
          ${guestClosing("nl")}`,
+    },
+    balancePaid: {
+      subject: "Restant ontvangen — je verblijf is volledig betaald! L'Ancienne École",
+      body: (b) =>
+        `<p>Hallo ${b.name} — we hebben het restant van <b>${fmtMoneyCents(b.paymentPlan?.balanceCents, b.quote?.currency)}</b> voor je verblijf (<b>${b.checkin} t/m ${b.checkout}</b>) ontvangen. Je boeking is nu volledig betaald.</p>
+         ${guestClosing("nl")}`,
+    },
+    balanceActionRequired: {
+      subject: "Actie nodig: restantbetaling voor je verblijf — L'Ancienne École",
+      body: (b) =>
+        `<p>Hallo ${b.name} — we hebben geprobeerd het restant van <b>${fmtMoneyCents(b.paymentPlan?.balanceCents, b.quote?.currency)}</b> voor je verblijf (<b>${b.checkin} t/m ${b.checkout}</b>) automatisch af te schrijven, maar je bank of kaart heeft dat niet geaccepteerd (vaak is alleen een extra bevestiging nodig).</p>
+         <p><a href="${b.balancePaymentLinkUrl}" style="background:#c9a769;color:#1a1408;padding:12px 22px;text-decoration:none;border-radius:3px;font-weight:600;">Restant veilig betalen</a></p>
+         <p>Wil je dit binnen een paar dagen doen? Vragen? Beantwoord gewoon deze e-mail.</p>`,
     },
     declined: {
       subject: "Over je aanvraag — L'Ancienne École",

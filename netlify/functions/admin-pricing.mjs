@@ -223,6 +223,15 @@ export function validateSettingsPatch(patch, current) {
   if ("depositCents" in patch && !isPosInt(patch.depositCents)) {
     errors.push("depositCents must be a whole number ≥ 0");
   }
+  if (patch.paymentSchedule) {
+    next.paymentSchedule = { ...current.paymentSchedule, ...patch.paymentSchedule };
+    const ps = next.paymentSchedule;
+    if (!["split", "full"].includes(ps.mode)) errors.push("paymentSchedule.mode must be split or full");
+    if (!Number.isInteger(ps.firstPaymentPercent) || ps.firstPaymentPercent < 1 || ps.firstPaymentPercent > 99)
+      errors.push("paymentSchedule.firstPaymentPercent must be a whole number 1–99");
+    if (!Number.isInteger(ps.balanceDaysBeforeArrival) || ps.balanceDaysBeforeArrival < 1 || ps.balanceDaysBeforeArrival > 120)
+      errors.push("paymentSchedule.balanceDaysBeforeArrival must be a whole number 1–120");
+  }
   if (patch.capacity) {
     next.capacity = { ...current.capacity, ...patch.capacity };
     const c = next.capacity;

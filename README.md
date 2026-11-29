@@ -110,7 +110,7 @@ hours or when you log out.
   separate "cleaning included" toggle plus an extra fee on top, since that
   would double-charge.
 - Tourist tax — see the dedicated section below, it needs your input.
-- Refundable deposit amount (default €250).
+- Refundable deposit amount (default €150).
 - Maximum occupancy: adults, children, total, and the age under which
   someone counts as a "child" for pricing/occupancy purposes.
 - The two expiry windows described above.
@@ -319,3 +319,17 @@ Een geldige lege export verwijdert oude blokkades van die bron. Vertrek is
 exclusief. De eigen export bevat alleen directe boekingen. Gebruik bij OTA
 exports waar mogelijk uitsluitend eigen boekingen om importlussen te vermijden.
 Vakantiehuis Frankrijk blijft handmatig.
+
+## Aanbetaling + automatisch restant (29 november 2026)
+
+Conform de eigen huurcontracten:
+
+- Bij boeken betaalt de gast **50% van het totaal (inclusief borg)** via Stripe Checkout. Stripe bewaart daarbij de betaalmethode van de gast.
+- **14 dagen voor aankomst** schrijft `charge-balances.mjs` (dagelijks, 's ochtends) het restant automatisch af via die opgeslagen betaalmethode.
+- Lukt dat niet (kaart geweigerd, extra bevestiging nodig, geen opgeslagen methode), dan krijgt de gast automatisch een Stripe-betaallink en de eigenaar een e-mail. Zodra de gast betaalt, markeert `stripe-webhook.mjs` het restant als betaald.
+- Boekt iemand binnen die 14 dagen, dan betaalt hij direct 100%.
+- Percentage en aantal dagen zijn instelbaar op /admin → Instellingen → **Betaling** (of zet het schema daar op "Alles bij boeken"). Het schema wordt bij het boeken vastgelegd op de boeking (`booking.paymentPlan`); een latere wijziging raakt bestaande boekingen niet.
+- Annuleren met terugbetaling verdeelt de terugbetaling over beide betalingen (eerst het restant). Een nog niet betaald restant wordt bij annulering nooit meer afgeschreven.
+- Er zijn **geen nieuwe Stripe-webhook-events** nodig: betalingen via de betaallink komen binnen als het bestaande `checkout.session.completed`.
+
+Standaardborg is nu €150 (was €250). Let op: een al opgeslagen waarde op /admin gaat voor de standaardwaarde.

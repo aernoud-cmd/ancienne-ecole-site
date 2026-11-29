@@ -8,6 +8,7 @@ import { effectiveStatus } from "./_lib/availability.mjs";
 import { hasValidAdminSession, adminUnauthorizedResponse } from "./_lib/adminAuth.mjs";
 import { isStripeTestMode } from "./_lib/stripe.mjs";
 import { countryName } from "./_lib/countries.mjs";
+import { paidSoFarCents } from "./_lib/paymentPlan.mjs";
 
 export default async (req) => {
   if (!hasValidAdminSession(req)) return adminUnauthorizedResponse();
@@ -21,7 +22,9 @@ export default async (req) => {
       // pending | confirmed | declined | cancelled | expired_unanswered |
       // expired_unpaid | awaiting_payment | payment_expired
       const status = effectiveStatus(b, settings);
-      const paidTotalCents = b.quote?.totalWithDepositCents ?? null;
+      // Actually paid so far (down payment only, for a split booking whose
+      // balance isn't due yet) — this is what a refund would return.
+      const paidTotalCents = b.quote ? paidSoFarCents(b) : null;
       const alreadyRefundedCents = b.refundConfirmedTotalCents || 0;
       const amountToRefundCents =
         b.paid && paidTotalCents != null ? Math.max(0, paidTotalCents - alreadyRefundedCents) : null;
@@ -47,7 +50,12 @@ export default async (req) => {
           : null,
         status,
         paid: !!b.paid,
-        totalCents: paidTotalCents,
+        totalCents: b.quote?.totalWithDepositCents ?? null,
+        paidSoFarCents: paidTotalCents,
+        paymentPlan: b.paymentPlan || null,
+        balanceStatus: b.balanceStatus || null,
+        balancePaymentLinkUrl: b.balancePaymentLinkUrl || null,
+        balanceFailureReason: b.balanceFailureReason || null,
         currency: b.quote?.currency ?? "EUR",
         quote: b.quote || null,
         createdAt: b.createdAt,

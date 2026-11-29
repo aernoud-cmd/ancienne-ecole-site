@@ -13,7 +13,9 @@
 // on anything but a 200) is always a safe no-op, never a double-charge,
 // double-refund, or duplicate email.
 import { getBooking, saveBooking, releaseNights, pushHistory, listBookings } from "./_lib/store.mjs";
-import { verifyWebhookSignature } from "./_lib/stripe.mjs";
+import { verifyWebhookSignature, savedPaymentMethodFromSession } from "./_lib/stripe.mjs";
+import { paidSoFarCents } from "./_lib/paymentPlan.mjs";
+import { recordBalancePaid, notifyOwnerBalancePaid } from "./_lib/balance.mjs";
 import { sendGuestEmail, siteBaseUrl, bookingSummaryTable } from "./_lib/notify.mjs";
 import { nightsBetween } from "./_lib/dates.mjs";
 import { Resend } from "resend";
@@ -76,6 +78,16 @@ export default async (req) => {
 async function handlePaymentSucceeded(session) {
   if (session.payment_status !== "paid") return;
 
+  // Balance payments made via the fallback Payment Link (see
+  // charge-balances.mjs) carry no session metadata of their own — Stripe
+  // doesn't copy a Payment Link's metadata onto the Checkout Session it
+  // creates — so those are matched back to the booking by the link's id.
+  if (session.payment_link && !session.metadata?.booking_id) {
+    const bookings = await listBookings({ strong: true });
+    const match = bookings.find((b) => b.balancePaymentLinkId === session.payment_link);
+    if (match) return handleBalancePaid(match, session);
+  }
+
   const bookingId = session.metadata?.booking_id;
   if (!bookingId) {
     console.warn("stripe-webhook: paid Checkout Session without a booking_id in metadata:", session.id);
@@ -87,6 +99,8 @@ async function handlePaymentSucceeded(session) {
     console.warn(`stripe-webhook: paid Checkout Session ${session.id} references unknown booking ${bookingId}`);
     return;
   }
+
+  if (session.metadata?.purpose === "balance") return handleBalancePaid(booking, session);
 
   // Idempotency guard — a duplicate delivery of the same event (or
   // completed + async_payment_succeeded both firing for the same session)
@@ -119,12 +133,36 @@ async function handlePaymentSucceeded(session) {
   }
 
   booking.status = "confirmed";
+  // "paid" = the booking is secured by a successful payment. With a split
+  // schedule that is the down payment; booking.balanceStatus tracks the rest.
   booking.paid = true;
   booking.paidAt = new Date().toISOString();
   booking.stripeCheckoutSessionId = session.id;
   booking.stripePaymentIntentId =
     typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id || null;
-  pushHistory(booking, "paid", { stripeCheckoutSessionId: session.id });
+  const split = booking.paymentPlan?.mode === "split";
+  booking.payments = [
+    ...(Array.isArray(booking.payments) ? booking.payments : []),
+    {
+      kind: split ? "first" : "full",
+      paymentIntentId: booking.stripePaymentIntentId,
+      amountCents: session.amount_total ?? (split ? booking.paymentPlan.firstCents : booking.quote?.totalWithDepositCents ?? 0),
+      paidAt: booking.paidAt,
+    },
+  ];
+  if (split) {
+    booking.balanceStatus = "scheduled";
+    try {
+      const saved = await savedPaymentMethodFromSession(session);
+      booking.stripeCustomerId = saved.customerId;
+      booking.stripePaymentMethodId = saved.paymentMethodId;
+    } catch (e) {
+      // Not fatal: without a saved method the balance job simply sends the
+      // guest a payment link on the due date instead.
+      console.error("stripe-webhook: could not read saved payment method:", e.message);
+    }
+  }
+  pushHistory(booking, "paid", { stripeCheckoutSessionId: session.id, kind: split ? "first" : "full" });
   await saveBooking(bookingId, booking);
 
   // Nights become "confirmed/busy" for every other guest the instant this
@@ -135,6 +173,36 @@ async function handlePaymentSucceeded(session) {
 
   await notifyOwnerPaymentReceived(booking);
   await sendGuestEmail(booking, "paid");
+}
+
+// The balance of a split-schedule booking, paid by the guest via the
+// fallback Payment Link (the automatic off-session charge in
+// charge-balances.mjs records its own success directly, not through here).
+async function handleBalancePaid(booking, session) {
+  if (booking.balanceStatus === "paid") return; // duplicate delivery
+  const paymentIntentId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id || null;
+
+  if (booking.status !== "confirmed") {
+    // Paid after the booking was cancelled — same rule as a late first
+    // payment: never resurrect the booking, alert the owner to refund.
+    booking.staleCheckoutPayment = {
+      detectedAt: new Date().toISOString(),
+      stripeCheckoutSessionId: session.id,
+      stripePaymentIntentId: paymentIntentId,
+      amountTotalCents: session.amount_total ?? null,
+      currency: session.currency ?? null,
+      bookingStatusAtPayment: booking.status,
+    };
+    pushHistory(booking, "stale_balance_payment_alert", { stripeCheckoutSessionId: session.id });
+    await saveBooking(booking.id, booking);
+    await notifyOwnerStaleCheckoutPayment(booking, session);
+    return;
+  }
+
+  recordBalancePaid(booking, paymentIntentId, session.amount_total ?? booking.paymentPlan.balanceCents, "payment_link");
+  await saveBooking(booking.id, booking);
+  await notifyOwnerBalancePaid(booking);
+  await sendGuestEmail(booking, "balancePaid");
 }
 
 // checkout.session.expired: the guest never finished paying inside the
@@ -191,11 +259,24 @@ async function handleChargeRefunded(charge) {
   // read. A future optimization could add a secondary index if booking
   // volume ever makes this scan noticeable.
   const bookings = await listBookings({ strong: true });
-  const booking = bookings.find((b) => b.stripePaymentIntentId === paymentIntentId);
+  const booking = bookings.find(
+    (b) =>
+      b.stripePaymentIntentId === paymentIntentId ||
+      b.balancePaymentIntentId === paymentIntentId ||
+      (Array.isArray(b.payments) && b.payments.some((p) => p.paymentIntentId === paymentIntentId))
+  );
   if (!booking) return;
 
   const latestRefund = charge.refunds?.data?.[0] || null;
-  const refundedCents = charge.amount_refunded ?? latestRefund?.amount ?? null;
+  const refundedOnThisCharge = charge.amount_refunded ?? latestRefund?.amount ?? 0;
+
+  // A split-schedule booking can have two charges (down payment + balance),
+  // each refunded separately — keep the confirmed refund per PaymentIntent
+  // and sum them, rather than letting the second charge's total overwrite
+  // the first's.
+  const byPi = { ...(booking.refundsByPaymentIntent || {}) };
+  byPi[paymentIntentId] = refundedOnThisCharge;
+  const refundedCents = Object.values(byPi).reduce((a, b) => a + b, 0);
 
   // Idempotency: this event can be delivered more than once for the same
   // refund, and a booking can in principle be refunded more than once
@@ -204,9 +285,10 @@ async function handleChargeRefunded(charge) {
   if (booking.refundConfirmedTotalCents === refundedCents) return;
 
   const wasFirstConfirmation = booking.refundConfirmedTotalCents == null;
+  booking.refundsByPaymentIntent = byPi;
   booking.refundConfirmedTotalCents = refundedCents;
-  booking.refundStatus = charge.amount_refunded >= charge.amount ? "fully_refunded" : "partially_refunded";
   booking.lastRefundAmountCents = refundedCents;
+  booking.refundStatus = refundedCents >= paidSoFarCents(booking) ? "fully_refunded" : "partially_refunded";
   booking.lastRefundConfirmedAt = new Date().toISOString();
   pushHistory(booking, "refund_confirmed", { refundedCents, refundStatus: booking.refundStatus });
   await saveBooking(booking.id, booking);
@@ -239,7 +321,11 @@ async function notifyOwnerPaymentReceived(booking) {
       // copy) — includes the main renter's address when the booking has one
       // (see book.mjs), which is what the owner actually needs on file for
       // the rental agreement, not only "see /admin".
-      html: `<div style="font-family: sans-serif; max-width: 520px;"><p><b>${booking.name}</b> just paid and their stay is now confirmed.</p>${bookingSummaryTable(booking, "en")}<p style="font-size:12px;color:#999;">Full details, history and refund status: /admin.</p></div>`,
+      html: `<div style="font-family: sans-serif; max-width: 520px;"><p><b>${booking.name}</b> just paid and their stay is now confirmed.</p>${
+        booking.paymentPlan?.mode === "split"
+          ? `<p>Aanbetaling ontvangen: <b>€${(booking.paymentPlan.firstCents / 100).toFixed(2)}</b>. Restant <b>€${(booking.paymentPlan.balanceCents / 100).toFixed(2)}</b> wordt automatisch afgeschreven op <b>${booking.paymentPlan.balanceDueDate}</b>.</p>`
+          : ""
+      }${bookingSummaryTable(booking, "en")}<p style="font-size:12px;color:#999;">Full details, history and refund status: /admin.</p></div>`,
     });
   } catch (e) {
     console.error("stripe-webhook: failed to notify owner of payment:", e.message);

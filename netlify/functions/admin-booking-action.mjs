@@ -41,6 +41,7 @@ import { nightsBetween } from "./_lib/dates.mjs";
 import { hasValidAdminSession, adminUnauthorizedResponse } from "./_lib/adminAuth.mjs";
 import { sendGuestEmail } from "./_lib/notify.mjs";
 import { deactivatePaymentLink, expireCheckoutSession, refundPayment } from "./_lib/stripe.mjs";
+import { paidSoFarCents, planRefund } from "./_lib/paymentPlan.mjs";
 import { Resend } from "resend";
 
 export default async (req) => {
@@ -175,7 +176,9 @@ async function handlePaidCancelAndRefund(booking, current, nights, reason, confi
     );
   }
 
-  const paidTotalCents = booking.quote?.totalWithDepositCents ?? null;
+  // What was actually paid so far — with a split schedule that may be only
+  // the down payment (balance not yet due), so never the full quote blindly.
+  const paidTotalCents = booking.quote ? paidSoFarCents(booking) : null;
   if (paidTotalCents == null) {
     return json({ ok: false, error: "Geen prijsopbouw bekend voor deze boeking — kan het terug te betalen bedrag niet vaststellen." }, 409);
   }
@@ -223,6 +226,19 @@ async function handlePaidCancelAndRefund(booking, current, nights, reason, confi
     booking.cancelledBy = "admin";
     booking.cancelReason = reason || null;
     pushHistory(booking, "cancelled", { by: "admin", reason: reason || null, wasPaid: true });
+    // A split-schedule balance that hasn't been paid yet must never be
+    // charged now: charge-balances.mjs only acts on "confirmed" bookings,
+    // and an outstanding fallback payment link is switched off here.
+    if (booking.paymentPlan?.mode === "split" && booking.balanceStatus !== "paid") {
+      booking.balanceStatus = "cancelled";
+      if (booking.balancePaymentLinkId) {
+        try {
+          await deactivatePaymentLink(booking.balancePaymentLinkId);
+        } catch (e) {
+          booking.balancePaymentLinkDeactivateError = e.message;
+        }
+      }
+    }
     await releaseNights(nights, id);
     await saveBooking(id, booking);
   }
@@ -233,11 +249,18 @@ async function handlePaidCancelAndRefund(booking, current, nights, reason, confi
   // create two refunds for the same money — Stripe itself deduplicates on
   // this key, which is a stronger guarantee than anything a client-side
   // "don't double click" flag alone could give.
-  const idempotencyKey = `${id}:refund:${alreadyRefundedCents}:${amountToRefundCents}`;
-
+  // A split-schedule booking may have two payments (down payment +
+  // balance); the refund is spread over them, balance first — see
+  // _lib/paymentPlan.mjs planRefund().
+  const parts = planRefund(booking, amountToRefundCents);
   let refund;
   try {
-    refund = await refundPayment(booking.stripePaymentIntentId, amountToRefundCents, { idempotencyKey });
+    if (!parts.length) throw new Error("Geen Stripe-betaling gevonden om terug te betalen.");
+    for (const part of parts) {
+      const idempotencyKey = `${id}:refund:${alreadyRefundedCents}:${amountToRefundCents}:${part.paymentIntentId}`;
+      refund = await refundPayment(part.paymentIntentId, part.amountCents, { idempotencyKey });
+      if (refund.status === "failed") break;
+    }
   } catch (e) {
     booking.refundStatus = "failed";
     booking.refundError = e.message;

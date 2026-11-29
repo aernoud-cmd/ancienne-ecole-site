@@ -19,6 +19,10 @@
     requested: "Aangevraagd",
     awaiting_payment: "Aangemaakt (wacht op betaling)",
     checkout_session_created: "Betaalsessie aangemaakt",
+    balance_processing: "Restant afgeschreven (bank verwerkt)",
+    balance_action_required: "Restant mislukt — betaallink naar gast",
+    balance_paid: "Restant betaald",
+    stale_balance_payment_alert: "Restant betaald na annulering (terugbetalen!)",
     checkout_session_error: "Betaalsessie aanmaken mislukt",
     approved: "Goedgekeurd",
     declined: "Afgewezen",
@@ -202,7 +206,16 @@
     const bookings = Object.values(bookingsById).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     const rows = bookings.map((b) => {
       const pill = `<span class="status-pill status-${b.status}">${STATUS_LABELS[b.status] || b.status}</span>`;
-      const paid = b.paid ? `<span class="status-paid-badge">Betaald ✓</span>` : (b.status === "confirmed" ? "Nog niet betaald" : "—");
+      const split = b.paymentPlan && b.paymentPlan.mode === "split";
+      const paid = !b.paid
+        ? (b.status === "confirmed" ? "Nog niet betaald" : "—")
+        : !split || b.balanceStatus === "paid"
+          ? `<span class="status-paid-badge">Betaald ✓</span>`
+          : b.balanceStatus === "action_required"
+            ? `Aanbetaald — <b>restant open</b>`
+            : b.balanceStatus === "cancelled"
+              ? `Aanbetaald`
+              : `Aanbetaald — rest op ${fmtDateNL(b.paymentPlan.balanceDueDate)}`;
       const isOpen = openBookingId === b.id;
       const row = `<tr class="admin-booking-row${isOpen ? " is-open" : ""}" data-id="${b.id}">
         <td><strong>${escapeHtml(b.reference || "")}</strong><br>${fmtDateNL(b.checkin)} → ${fmtDateNL(b.checkout)} (${b.nights}n)</td>
@@ -263,6 +276,19 @@
          (checkout session <code>${b.staleCheckoutPayment.stripeCheckoutSessionId}</code>).</div>`
       : "";
 
+    let paymentInfo = "";
+    if (b.paymentPlan && b.paymentPlan.mode === "split" && b.paid) {
+      const p = b.paymentPlan;
+      const balLabel = {
+        scheduled: `wordt automatisch afgeschreven op ${fmtDateNL(p.balanceDueDate)}`,
+        processing: "afgeschreven, bank verwerkt de betaling nog",
+        action_required: `automatisch afschrijven mislukt${b.balanceFailureReason ? ` (${escapeHtml(b.balanceFailureReason)})` : ""} — gast heeft een betaallink gekregen${b.balancePaymentLinkUrl ? `: <a href="${b.balancePaymentLinkUrl}" target="_blank" rel="noopener">link</a>` : ""}`,
+        paid: "betaald ✓",
+        cancelled: "vervallen (boeking geannuleerd)",
+      }[b.balanceStatus] || (b.balanceStatus || "onbekend");
+      paymentInfo = `<div class="admin-refund-warning">Aanbetaling ${p.firstPaymentPercent}%: ${fmtEuro(p.firstCents)} ✓ · Restant ${fmtEuro(p.balanceCents)}: ${balLabel}</div>`;
+    }
+
     let refundInfo = "";
     if (b.refundStatus === "pending") {
       refundInfo = `<div class="admin-refund-warning">Terugbetaling van ${fmtEuro(b.refundPendingAmountCents)} is gestart bij Stripe en wacht nog op bevestiging.</div>`;
@@ -305,6 +331,7 @@
             ${b.stripePaymentLinkUrl ? `<br><a href="${b.stripePaymentLinkUrl}" target="_blank" rel="noopener">Betaallink</a>` : ""}
             ${b.stripePaymentLinkDeactivateError ? `<br><span class="admin-dim">Let op: betaallink deactiveren mislukt (${escapeHtml(b.stripePaymentLinkDeactivateError)}) — zet 'm handmatig uit in Stripe.</span>` : ""}
           </p>
+          ${paymentInfo}
           ${refundInfo}
           ${b.cancelledAt ? `<p class="admin-small admin-dim">Geannuleerd op ${fmtDateTimeNL(b.cancelledAt)}${b.cancelReason ? ` — reden: ${escapeHtml(b.cancelReason)}` : ""}</p>` : ""}
         </div>
@@ -1002,7 +1029,20 @@
       <div class="admin-settings-section">
         <h3>Borg</h3>
         <div class="field" style="max-width:220px;"><label>Terugbetaalbare borg (&euro;)</label><input class="input" type="number" min="0" step="0.01" id="s-deposit" value="${(s.depositCents/100).toFixed(2)}"></div>
-        <p class="admin-note">De borg wordt vooraf mee geïnd via de betaallink (Stripe ondersteunt geen automatische hold-and-release via een Payment Link) en moet je na een schadevrij verblijf zelf terugbetalen via je Stripe-dashboard.</p>
+        <p class="admin-note">De borg wordt mee afgerekend met de betaling en moet je na een schadevrij verblijf zelf terugbetalen via je Stripe-dashboard.</p>
+      </div>
+
+      <div class="admin-settings-section">
+        <h3>Betaling</h3>
+        <div class="admin-settings-grid">
+          <div class="field"><label>Betaalschema</label><select class="input" id="s-pay-mode">
+            <option value="split" ${s.paymentSchedule?.mode !== "full" ? "selected" : ""}>Aanbetaling + restant</option>
+            <option value="full" ${s.paymentSchedule?.mode === "full" ? "selected" : ""}>Alles bij boeken</option>
+          </select></div>
+          <div class="field"><label>Aanbetaling bij boeken (%)</label><input class="input" type="number" min="1" max="99" id="s-pay-pct" value="${s.paymentSchedule?.firstPaymentPercent ?? 50}"></div>
+          <div class="field"><label>Restant automatisch afschrijven (dagen voor aankomst)</label><input class="input" type="number" min="1" max="120" id="s-pay-days" value="${s.paymentSchedule?.balanceDaysBeforeArrival ?? 14}"></div>
+        </div>
+        <p class="admin-note">Bij "Aanbetaling + restant" betaalt de gast bij het boeken het ingestelde percentage van het totaal (inclusief borg). Stripe bewaart zijn betaalmethode en schrijft het restant op de ingestelde dag automatisch af. Lukt dat niet, dan krijgt de gast automatisch een betaallink en jij een e-mail. Boekt iemand korter voor aankomst dan het aantal dagen hierboven, dan betaalt hij direct alles.</p>
       </div>
 
       <div class="admin-settings-section">
@@ -1065,6 +1105,11 @@
         departmentalSurchargePercent: Number(document.getElementById("s-tax-dept").value),
       },
       depositCents: euros("s-deposit"),
+      paymentSchedule: {
+        mode: document.getElementById("s-pay-mode").value,
+        firstPaymentPercent: intVal("s-pay-pct"),
+        balanceDaysBeforeArrival: intVal("s-pay-days"),
+      },
       capacity: {
         maxAdults: intVal("s-cap-adults"),
         maxChildren: intVal("s-cap-children"),

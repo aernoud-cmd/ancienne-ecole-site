@@ -9,6 +9,7 @@ import { calculateQuote, derivePartySize, QuoteError } from "./_lib/pricing.mjs"
 import { getPricingSettings, getAllRates } from "./_lib/store.mjs";
 import { computeAvailability } from "./_lib/availability.mjs";
 import { isValidISODate } from "./_lib/dates.mjs";
+import { computePaymentPlan, todayInParis } from "./_lib/paymentPlan.mjs";
 
 export default async (req) => {
   const url = new URL(req.url);
@@ -38,6 +39,10 @@ export default async (req) => {
     // MIN_NIGHTS_NOT_MET error for a stay that book.mjs would actually accept.
     const { busyNights } = await computeAvailability(settings);
     const quote = calculateQuote({ checkin, checkout, adults, children, pets }, settings, rates, { busyNights });
+    // Shown on the reserve page as "now" / "on <date>" — the same function
+    // book.mjs freezes on the booking, so the preview can't disagree with
+    // what is actually charged.
+    quote.paymentPlan = computePaymentPlan(quote, checkin, settings, todayInParis());
     return json({ ok: true, quote });
   } catch (e) {
     if (e instanceof QuoteError) {

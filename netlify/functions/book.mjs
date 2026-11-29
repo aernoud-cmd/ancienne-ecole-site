@@ -26,6 +26,7 @@ import { nextReference } from "./_lib/bookingReference.mjs";
 import { calculateQuote, derivePartySize, QuoteError } from "./_lib/pricing.mjs";
 import { CURRENT_TERMS_VERSION } from "./_lib/terms.mjs";
 import { validateAddress } from "./_lib/countries.mjs";
+import { computePaymentPlan, todayInParis } from "./_lib/paymentPlan.mjs";
 
 export default async (req) => {
   if (req.method !== "POST") {
@@ -182,6 +183,12 @@ export default async (req) => {
     // request time. Never recomputed later — a subsequent price change on
     // /admin must not silently change what this guest is actually charged.
     quote,
+    // When and how much the guest pays — frozen at booking time, like the
+    // quote. "split": paymentPlan.firstCents now via Checkout, the balance
+    // charged automatically on paymentPlan.balanceDueDate (see
+    // charge-balances.mjs). "full": everything now.
+    paymentPlan: computePaymentPlan(quote, checkin, settings, todayInParis()),
+    payments: [],
     paid: false,
     termsAccepted: true,
     termsVersion: CURRENT_TERMS_VERSION,
