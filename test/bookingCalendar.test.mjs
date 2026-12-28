@@ -813,6 +813,11 @@ test("hosted Checkout leaves the WordPress iframe via parent with reusable fallb
   documentStub.getElementById("terms-accept").checked=true;
   await context.window.AE_BOOKING.submit({preventDefault(){}});
   assert.equal(context.window.location.href,"http://test/", "never navigate iframe to hosted Stripe");
+  for (const step of ['select_dates','begin_checkout']) {
+    const [event, origin] = messages.shift();
+    assert.equal(origin,'https://ancienne-ecole.rent');
+    assert.deepEqual({...event},{aeSource:'ae-booking-embed',type:'ae-step',step});
+  }
   assert.equal(messages.length,1);
   assert.equal(messages[0][1],"https://ancienne-ecole.rent");
   assert.equal(messages[0][0].checkoutUrl,"https://checkout.stripe.com/c/pay/test-session");

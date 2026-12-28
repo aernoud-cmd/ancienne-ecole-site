@@ -1458,6 +1458,7 @@
       // it was rather than silently restarting from the rejected date.
       if (isValidCheckout(selStart, dateISO)) {
         selEnd = dateISO;
+        reportBookingStep("select_dates");
         renderCalendar();
       } else {
         renderCalendar();
@@ -1822,6 +1823,7 @@
       // happens there, never on this site. The booking is only ever
       // confirmed later, via stripe-webhook.mjs, once Stripe verifies the
       // payment actually succeeded; this redirect itself confirms nothing.
+      reportBookingStep("begin_checkout");
       openHostedCheckout(data.checkoutUrl);
       return false;
     } catch (e) {
@@ -1844,6 +1846,14 @@
       clearTimeout(timeoutId);
     }
     return false;
+  }
+
+  // Only signal milestones. The embedding site handles consent and measurement.
+  function reportBookingStep(step) {
+    if (window.parent === window) return;
+    try {
+      window.parent.postMessage({ aeSource: "ae-booking-embed", type: "ae-step", step }, "https://ancienne-ecole.rent");
+    } catch (_) { /* Measurement must never interrupt a reservation. */ }
   }
 
   function openHostedCheckout(checkoutUrl) {
@@ -1999,6 +2009,7 @@
         const data = await res.json();
         if (res.ok && data.ok) {
           if (data.status === "confirmed" && data.paid) {
+            reportBookingStep("booking_confirmed");
             selStart = null;
             selEnd = null;
             const arrival = new Date(data.checkin + "T12:00:00");
